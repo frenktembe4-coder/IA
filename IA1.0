@@ -1,0 +1,408 @@
+import speech_recognition as sr
+import pyttsx3
+from deep_translator import GoogleTranslator
+from gtts import gTTS
+import pygame
+import tempfile
+import os
+import threading
+from queue import Queue
+import time
+
+class IAMultilingue:
+    def _init_(self):
+        # Inicializar reconhecimento de voz
+        self.recognizer = sr.Recognizer()
+        self.microfone = sr.Microphone()
+        
+        # Inicializar síntese de voz
+        self.engine = pyttsx3.init()
+        self.engine.setProperty('rate', 150)
+        self.engine.setProperty('volume', 0.9)
+        
+        # Configurar idiomas
+        self.idiomas = {
+            'pt': 'Português',
+            'en': 'Inglês',
+            'es': 'Espanhol',
+            'fr': 'Francês',
+            'de': 'Alemão',
+            'it': 'Italiano',
+            'ja': 'Japonês',
+            'ko': 'Coreano',
+            'zh-CN': 'Chinês (Simplificado)'
+        }
+        
+        # Fila para processamento assíncrono
+        self.fila_processamento = Queue()
+        
+        # Inicializar pygame para áudio
+        pygame.mixer.init()
+        
+        print("✅ IA Multilíngue inicializada!")
+        print(f"🌍 Idiomas disponíveis: {', '.join(self.idiomas.values())}")
+    
+    def traduzir_texto(self, texto, idioma_origem='auto', idioma_destino='en'):
+        """Traduz texto usando Google Translator"""
+        try:
+            tradutor = GoogleTranslator(source=idioma_origem, target=idioma_destino)
+            texto_traduzido = tradutor.translate(texto)
+            return texto_traduzido
+        except Exception as e:
+            print(f"❌ Erro na tradução: {e}")
+            return None
+    
+    def texto_para_voz(self, texto, idioma='pt'):
+        """Converte texto para voz usando gTTS"""
+        try:
+            # Criar arquivo temporário
+            with tempfile.NamedTemporaryFile(delete=False, suffix='.mp3') as temp_audio:
+                tts = gTTS(text=texto, lang=idioma)
+                tts.save(temp_audio.name)
+                
+                # Reproduzir áudio
+                pygame.mixer.music.load(temp_audio.name)
+                pygame.mixer.music.play()
+                
+                while pygame.mixer.music.get_busy():
+                    time.sleep(0.1)
+                
+                # Limpar arquivo temporário
+                os.unlink(temp_audio.name)
+                return True
+                
+        except Exception as e:
+            print(f"❌ Erro na síntese de voz: {e}")
+            # Fallback para pyttsx3
+            try:
+                self.engine.say(texto)
+                self.engine.runAndWait()
+            except:
+                pass
+            return False
+    
+    def ouvir_comando(self, idioma='pt-BR'):
+        """Captura áudio do microfone e converte para texto"""
+        with self.microfone as fonte:
+            print("\n🎤 Ouvindo... (fale algo)")
+            self.recognizer.adjust_for_ambient_noise(fonte)
+            
+            try:
+                audio = self.recognizer.listen(fonte, timeout=5)
+                texto = self.recognizer.recognize_google(audio, language=idioma)
+                print(f"📝 Você disse: {texto}")
+                return texto
+            except sr.WaitTimeoutError:
+                print("⏰ Tempo esgotado. Nenhum áudio detectado.")
+                return None
+            except sr.UnknownValueError:
+                print("🤔 Não entendi o que você disse.")
+                return None
+            except sr.RequestError as e:
+                print(f"❌ Erro no serviço de reconhecimento: {e}")
+                return None
+    
+    def processar_modo_conversa(self):
+        """Modo conversação com tradução bidirecional"""
+        print("\n" + "="*50)
+        print("🤖 MODO CONVERSA - TRADUÇÃO BIDIRECIONAL")
+        print("="*50)
+        
+        # Selecionar idiomas
+        print("\nIdiomas disponíveis:")
+        for codigo, nome in self.idiomas.items():
+            print(f"  {codigo}: {nome}")
+        
+        origem = input("\nSeu idioma (código): ").strip()
+        destino = input("Idioma para traduzir (código): ").strip()
+        
+        if origem not in self.idiomas or destino not in self.idiomas:
+            print("❌ Idioma inválido!")
+            return
+        
+        print(f"\n🌍 Traduzindo de {self.idiomas[origem]} para {self.idiomas[destino]}")
+        print("Digite 'sair' para encerrar ou 'voz' para modo voz\n")
+        
+        while True:
+            entrada = input("Você: ").strip()
+            
+            if entrada.lower() == 'sair':
+                break
+            
+            if entrada.lower() == 'voz':
+                print("\n🎤 Modo voz ativado. Fale agora...")
+                texto = self.ouvir_comando(idioma=f"{origem}-{origem.upper()}")
+                if texto:
+                    entrada = texto
+                else:
+                    continue
+            
+            if entrada:
+                # Traduzir
+                traducao = self.traduzir_texto(entrada, origem, destino)
+                
+                if traducao:
+                    print(f"🤖 Tradução ({self.idiomas[destino]}): {traducao}")
+                    
+                    # Perguntar se quer ouvir
+                    resposta = input("🔊 Ouvir tradução? (s/n): ").lower()
+                    if resposta == 's':
+                        self.texto_para_voz(traducao, destino)
+    
+    def modo_traducao_rapida(self):
+        """Modo de tradução rápida com opção de voz"""
+        print("\n" + "="*50)
+        print("⚡ MODO TRADUÇÃO RÁPIDA")
+        print("="*50)
+        
+        while True:
+            print("\nOpções:")
+            print("1. Digitar texto")
+            print("2. Usar voz")
+            print("3. Voltar ao menu principal")
+            
+            opcao = input("Escolha: ").strip()
+            
+            if opcao == '3':
+                break
+            
+            if opcao == '1':
+                texto = input("\nTexto para traduzir: ").strip()
+            
+            elif opcao == '2':
+                print("\n🎤 Fale o texto para traduzir...")
+                texto = self.ouvir_comando()
+            
+            else:
+                continue
+            
+            if texto:
+                # Mostrar idiomas disponíveis
+                print("\nIdiomas disponíveis:")
+                for codigo, nome in self.idiomas.items():
+                    print(f"  {codigo}: {nome}")
+                
+                destino = input("\nTraduzir para (código): ").strip()
+                
+                if destino in self.idiomas:
+                    traducao = self.traduzir_texto(texto, idioma_destino=destino)
+                    
+                    if traducao:
+                        print(f"\n📝 Original: {texto}")
+                        print(f"🌍 Tradução: {traducao}")
+                        
+                        # Opção de áudio
+                        resposta = input("\n🔊 Ouvir tradução? (s/n): ").lower()
+                        if resposta == 's':
+                            self.texto_para_voz(traducao, destino)
+    
+    def assistente_voz(self):
+        """Assistente de voz interativo"""
+        print("\n" + "="*50)
+        print("🎙️ ASSISTENTE DE VOZ")
+        print("="*50)
+        print("\nComandos de voz disponíveis:")
+        print("- 'traduzir [texto] para [idioma]'")
+        print("- 'idioma [código]'")
+        print("- 'sair'")
+        
+        idioma_atual = 'en'
+        
+        while True:
+            comando = self.ouvir_comando(idioma='pt-BR')
+            
+            if not comando:
+                continue
+            
+            comando = comando.lower()
+            
+            if 'sair' in comando:
+                print("👋 Até logo!")
+                break
+            
+            elif comando.startswith('traduzir'):
+                # Extrair texto e idioma
+                partes = comando.replace('traduzir', '').strip().split(' para ')
+                
+                if len(partes) == 2:
+                    texto = partes[0].strip()
+                    idioma_destino = self.idiomas.get(partes[1].strip(), 'en')
+                    
+                    traducao = self.traduzir_texto(texto, idioma_destino=idioma_destino)
+                    
+                    if traducao:
+                        print(f"🌍 Tradução: {traducao}")
+                        self.texto_para_voz(traducao, idioma_destino)
+            
+            elif comando.startswith('idioma'):
+                novo_idioma = comando.replace('idioma', '').strip()
+                if novo_idioma in self.idiomas:
+                    idioma_atual = novo_idioma
+                    print(f"✅ Idioma alterado para: {self.idiomas[idioma_atual]}")
+            
+            else:
+                # Tradução automática para o idioma atual
+                traducao = self.traduzir_texto(comando, idioma_destino=idioma_atual)
+                if traducao:
+                    print(f"🤖 Tradução: {traducao}")
+                    self.texto_para_voz(traducao, idioma_atual)
+    
+    def menu_principal(self):
+        """Menu principal da IA"""
+        while True:
+            print("\n" + "="*50)
+            print("🤖 IA MULTILÍNGUE - MENU PRINCIPAL")
+            print("="*50)
+            print("1. 💬 Modo Conversa (Tradução Bidirecional)")
+            print("2. ⚡ Modo Tradução Rápida")
+            print("3. 🎙️ Assistente de Voz")
+            print("4. 📚 Mostrar Idiomas Disponíveis")
+            print("5. 🚪 Sair")
+            
+            opcao = input("\nEscolha uma opção: ").strip()
+            
+            if opcao == '1':
+                self.processar_modo_conversa()
+            
+            elif opcao == '2':
+                self.modo_traducao_rapida()
+            
+            elif opcao == '3':
+                self.assistente_voz()
+            
+            elif opcao == '4':
+                print("\n📚 Idiomas Disponíveis:")
+                for codigo, nome in self.idiomas.items():
+                    print(f"  {codigo}: {nome}")
+            
+            elif opcao == '5':
+                print("👋 Obrigado por usar a IA Multilíngue!")
+                break
+            
+            else:
+                print("❌ Opção inválida!")
+
+# Versão com interface gráfica simples
+class IAMultilingueGUI:
+    def _init_(self):
+        try:
+            import tkinter as tk
+            from tkinter import ttk, scrolledtext
+            self.usar_gui = True
+        except:
+            self.usar_gui = False
+            return
+        
+        self.ia = IAMultilingue()
+        self.janela = tk.Tk()
+        self.janela.title("IA Multilíngue")
+        self.janela.geometry("600x500")
+        
+        self.criar_interface()
+    
+    def criar_interface(self):
+        import tkinter as tk
+        from tkinter import ttk, scrolledtext
+        
+        # Frame principal
+        frame_principal = ttk.Frame(self.janela, padding="10")
+        frame_principal.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+        
+        # Título
+        titulo = ttk.Label(frame_principal, text="🤖 IA Multilíngue", 
+                          font=('Arial', 16, 'bold'))
+        titulo.grid(row=0, column=0, columnspan=3, pady=10)
+        
+        # Área de texto
+        self.texto_entrada = scrolledtext.ScrolledText(frame_principal, 
+                                                       width=50, height=10)
+        self.texto_entrada.grid(row=1, column=0, columnspan=3, pady=10)
+        
+        # Seleção de idiomas
+        ttk.Label(frame_principal, text="Idioma destino:").grid(row=2, column=0)
+        
+        self.idioma_destino = ttk.Combobox(frame_principal, 
+                                          values=list(self.ia.idiomas.values()))
+        self.idioma_destino.grid(row=2, column=1)
+        self.idioma_destino.set("Inglês")
+        
+        # Botões
+        ttk.Button(frame_principal, text="Traduzir", 
+                  command=self.traduzir_gui).grid(row=2, column=2)
+        
+        ttk.Button(frame_principal, text="🎤 Usar Voz", 
+                  command=self.usar_voz_gui).grid(row=3, column=0)
+        
+        ttk.Button(frame_principal, text="🔊 Ouvir Tradução", 
+                  command=self.ouvir_traducao_gui).grid(row=3, column=1)
+        
+        # Área de resultado
+        self.resultado = scrolledtext.ScrolledText(frame_principal, 
+                                                   width=50, height=5)
+        self.resultado.grid(row=4, column=0, columnspan=3, pady=10)
+    
+    def traduzir_gui(self):
+        texto = self.texto_entrada.get("1.0", tk.END).strip()
+        if texto:
+            # Encontrar código do idioma
+            idioma_nome = self.idioma_destino.get()
+            idioma_codigo = None
+            for codigo, nome in self.ia.idiomas.items():
+                if nome == idioma_nome:
+                    idioma_codigo = codigo
+                    break
+            
+            if idioma_codigo:
+                traducao = self.ia.traduzir_texto(texto, idioma_destino=idioma_codigo)
+                if traducao:
+                    self.resultado.delete("1.0", tk.END)
+                    self.resultado.insert("1.0", traducao)
+    
+    def usar_voz_gui(self):
+        texto = self.ia.ouvir_comando()
+        if texto:
+            self.texto_entrada.delete("1.0", tk.END)
+            self.texto_entrada.insert("1.0", texto)
+    
+    def ouvir_traducao_gui(self):
+        texto = self.resultado.get("1.0", tk.END).strip()
+        if texto:
+            idioma_nome = self.idioma_destino.get()
+            idioma_codigo = 'en'
+            for codigo, nome in self.ia.idiomas.items():
+                if nome == idioma_nome:
+                    idioma_codigo = codigo
+                    break
+            
+            # Iniciar em thread separada
+            thread = threading.Thread(target=self.ia.texto_para_voz, 
+                                     args=(texto, idioma_codigo))
+            thread.start()
+    
+    def executar(self):
+        self.janela.mainloop()
+
+# Função principal
+def main():
+    print("🚀 Iniciando IA Multilíngue...")
+    
+    print("\nEscolha o modo:")
+    print("1. Terminal (modo texto)")
+    print("2. Interface Gráfica")
+    
+    escolha = input("Opção: ").strip()
+    
+    if escolha == '2':
+        try:
+            gui = IAMultilingueGUI()
+            gui.executar()
+        except ImportError:
+            print("❌ tkinter não está disponível. Usando modo terminal.")
+            ia = IAMultilingue()
+            ia.menu_principal()
+    else:
+        ia = IAMultilingue()
+        ia.menu_principal()
+
+if _name_ == "_main_":
+    main()
